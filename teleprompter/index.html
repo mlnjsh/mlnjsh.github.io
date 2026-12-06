@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Teleprompter Recorder</title>
+<style>
+  :root { --gold:#f2c14e; --ink:#f4f1e8; --dim:#9fc0c4; --red:#e5484d; --panel:rgba(7,26,30,.82); }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:#000; color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); background:#000; }
+  #prompt { position:fixed; left:0; right:0; top:env(safe-area-inset-top); height:46%; background:var(--panel); overflow:hidden; z-index:2;
+            -webkit-mask-image:linear-gradient(transparent 0, #000 18%, #000 82%, transparent 100%); mask-image:linear-gradient(transparent 0, #000 18%, #000 82%, transparent 100%); }
+  #scroller { position:absolute; left:0; right:0; padding:30% 6vw 80%; will-change:transform; }
+  #text { margin:0; text-align:center; font-weight:650; line-height:1.4; }
+  .line { position:fixed; left:0; right:0; top:calc(env(safe-area-inset-top) + 18%); border-top:2px dashed rgba(242,193,78,.5); z-index:3; pointer-events:none; }
+  .bar { position:fixed; left:0; right:0; bottom:0; z-index:4; padding:10px 10px calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, rgba(0,0,0,.85) 40%); display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; }
+  button, select { font:inherit; font-size:16px; min-height:44px; border-radius:12px; border:1px solid #2f6a73; background:#103940; color:var(--ink); padding:8px 14px; }
+  button.big { background:var(--gold); color:#1a1a1a; border-color:var(--gold); font-weight:800; min-width:120px; }
+  button.big.recording { background:var(--red); border-color:var(--red); color:#fff; }
+  select { max-width:56vw; }
+  label { font-size:13px; color:var(--dim); display:flex; align-items:center; gap:6px; }
+  input[type=range] { width:90px; }
+  #status { position:fixed; right:10px; top:calc(env(safe-area-inset-top) + 47%); z-index:4; font-size:13px; background:rgba(0,0,0,.6); padding:4px 10px; border-radius:8px; color:var(--dim); }
+  #status.rec { color:#fff; background:var(--red); font-weight:700; }
+  #count { position:fixed; inset:0; display:none; align-items:center; justify-content:center; font-size:38vmin; font-weight:900; color:var(--gold); z-index:6; text-shadow:0 4px 30px #000; }
+  #save { position:fixed; inset:0; z-index:7; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.75); }
+  #save .card { background:#0d2a30; border:1px solid #2f6a73; border-radius:16px; padding:20px; width:min(92vw,420px); text-align:center; }
+  #save video { width:100%; border-radius:10px; background:#000; margin:10px 0; }
+  #save .row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  #start { position:fixed; inset:0; z-index:8; display:flex; align-items:center; justify-content:center; background:#071a1e; padding:24px; }
+  #start .card { max-width:460px; text-align:center; line-height:1.5; }
+  #start h1 { font-size:26px; margin:0 0 8px; color:var(--gold); }
+  #start p { color:var(--dim); margin:6px 0; font-size:15px; }
+  @media (orientation:landscape) { #prompt { height:52%; } #status { top:calc(env(safe-area-inset-top) + 53%); } }
+  @media (prefers-reduced-motion:reduce){ *{transition:none!important;animation:none!important} }
+</style>
+</head>
+<body>
+<video id="cam" autoplay muted playsinline></video>
+<div id="prompt"><div id="scroller"><p id="text"></p></div></div>
+<div class="line"></div>
+<div id="status">camera off</div>
+<div id="count">3</div>
+
+<div class="bar">
+  <select id="pick" aria-label="Script"></select>
+  <button id="prev" aria-label="Previous script">◀</button>
+  <button id="go" class="big">● Record</button>
+  <button id="next" aria-label="Next script">▶</button>
+  <label>Speed <input id="speed" type="range" min="10" max="120" value="40"></label>
+  <label>Size <input id="size" type="range" min="20" max="72" value="34"></label>
+</div>
+
+<div id="save"><div class="card">
+  <div id="savename" style="font-weight:700;color:var(--gold)"></div>
+  <video id="review" controls playsinline></video>
+  <div class="row">
+    <button id="share" class="big">Save / Share</button>
+    <a id="dl"><button>Download</button></a>
+    <button id="again">Record again</button>
+    <button id="nextscript">Next script ▶</button>
+  </div>
+  <p style="font-size:13px;color:var(--dim);margin:10px 0 0">Tip: “Save / Share” → Save to Photos or Files, then send all clips together.</p>
+</div></div>
+
+<div id="start"><div class="card">
+  <h1>Teleprompter Recorder</h1>
+  <p>Hold the phone in <b>landscape</b>, at eye level. The text scrolls near the front camera.</p>
+  <p>Press <b>Record</b> → 3-2-1 → read at the dashed line. It stops by itself at the end.</p>
+  <p style="margin-top:14px"><button id="camon" class="big">Turn camera on</button></p>
+  <p id="err" style="color:#ff8b8b"></p>
+</div></div>
+
+<script>
+{
+const S = [
+ ["P1_open","Part 1 · Opening","Hi, welcome to Lesson 5.2. In the last lesson, dynamic programming worked beautifully, but it needed the rulebook. Today, Tilly learns without it. The method is called Monte Carlo, and I promise you, it will feel easy. Let's start."],
+ ["P1_close","Part 1 · Closing","So remember the one line: if you can't calculate an average, sample it. In Part Two, we'll compute Monte Carlo completely by hand. See you there."],
+ ["P2_open","Part 2 · Opening","Welcome to Part Two. Now we use Monte Carlo on Tilly's slippery grid, with pen and paper. Four episodes, the backward trick, and a running average. Grab a notebook and compute along with me."],
+ ["P2_close","Part 2 · Closing","Four episodes gave us 3.05, and two thousand episodes gave us almost the true value. In Part Three, we'll turn this into pseudocode, line by line."],
+ ["P3_open","Part 3 · Opening","Welcome to Part Three. Everything we did by hand, we'll now write as ten lines of pseudocode. You'll see, every line is something you already know."],
+ ["P3_close","Part 3 · Closing","Remember the shape: new guess equals old guess plus a small step towards the new return. It will come back again and again. Next, we code it in Python."],
+ ["P4_open","Part 4 · Opening","Welcome to Part Four, the lab. Open your notebook and type along with me. Plain Python: lists, dictionaries and loops. Nothing fancy."],
+ ["P4_close","Part 4 · Closing","Notice the zeros on the left of the grid: Tilly never went there. To learn about a cell, she has to visit it. That's exactly the problem we solve in Part Five."],
+ ["P5_open","Part 5 · Opening","Welcome to Part Five. Now Tilly finds her own policy. And we'll meet the one idea many students fear: epsilon-greedy. Don't worry. We'll take it in very small steps."],
+ ["P5_close","Part 5 · Closing","Mostly use what you know, sometimes try something new. That's epsilon-greedy. In Part Six, we'll watch it work in Python."],
+ ["P6_open","Part 6 · Opening","Welcome to the last part. We'll code Monte Carlo control, and watch greedy Tilly get stuck while epsilon-greedy Tilly finds her way."],
+ ["P6_close","Part 6 · Closing","That's Monte Carlo. Watch this lesson once more, solve the quiz, and try epsilon 0.5 in the notebook. In the next lesson, we'll learn without waiting for the episode to end. Thank you so much."]
+];
+const $ = id => document.getElementById(id);
+const pick=$("pick"), text=$("text"), scroller=$("scroller"), prompt=$("prompt"), go=$("go"), speed=$("speed"), size=$("size"), status=$("status"), count=$("count"), cam=$("cam");
+let idx=0, y=0, running=false, last=0, timer=null, stream=null, rec=null, chunks=[], blob=null, fname="", wake=null;
+const st=(k,v)=>{ try{localStorage.setItem("tpm_"+k,v)}catch(e){} }, ld=(k,d)=>{ try{const v=localStorage.getItem("tpm_"+k);return v===null?d:v}catch(e){return d} };
+speed.value=ld("speed",40); size.value=ld("size",34);
+S.forEach((s,i)=>{ const o=document.createElement("option"); o.value=i; o.textContent=(i+1)+". "+s[1]; pick.appendChild(o); });
+const place=()=>{ scroller.style.transform="translateY("+(-y)+"px)"; };
+function show(i){ idx=(i+S.length)%S.length; pick.value=idx; y=0; text.textContent=S[idx][2]; place(); }
+const applySize=()=>{ text.style.fontSize=size.value+"px"; };
+function frame(t){
+  if(!running) return;
+  const dt=last?(t-last)/1000:0; last=t; y+=dt*Number(speed.value);
+  const max=scroller.scrollHeight-prompt.clientHeight*0.55;
+  if(y>=max){ y=max; place(); finish(); return; }
+  place(); requestAnimationFrame(frame);
+}
+async function camOn(){
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ideal:1920}, height:{ideal:1080}, frameRate:{ideal:30} }, audio:{ echoCancellation:true, noiseSuppression:true } });
+    cam.srcObject=stream; $("start").style.display="none"; status.textContent="camera ready";
+    try{ wake=await navigator.wakeLock.request("screen"); }catch(e){}
+  }catch(e){ $("err").textContent="Camera or microphone was blocked. Allow both in the browser settings for this site, then try again."; }
+}
+function recStart(){
+  chunks=[]; const types=["video/mp4;codecs=avc1,mp4a","video/mp4","video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"];
+  const mt=types.find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t))||"";
+  rec=new MediaRecorder(stream, mt?{mimeType:mt, videoBitsPerSecond:8000000}:{});
+  rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+  rec.onstop=saved; rec.start(1000);
+  status.textContent="● REC"; status.classList.add("rec"); go.textContent="■ Stop"; go.classList.add("recording");
+}
+function begin(){
+  if(!stream){ $("start").style.display="flex"; return; }
+  y=0; place(); recStart();
+  let n=3; count.textContent=n; count.style.display="flex";
+  timer=setInterval(()=>{ n--; if(n<=0){ clearInterval(timer); count.style.display="none"; running=true; last=0; requestAnimationFrame(frame); } else count.textContent=n; },1000);
+}
+function finish(){
+  running=false; clearInterval(timer); count.style.display="none";
+  if(rec&&rec.state==="recording"){ status.textContent="saving…"; setTimeout(()=>rec.stop(),1500); }
+}
+function saved(){
+  status.classList.remove("rec"); status.textContent="camera ready"; go.textContent="● Record"; go.classList.remove("recording");
+  const type=rec.mimeType||"video/webm"; const ext=type.includes("mp4")?"mp4":"webm";
+  blob=new Blob(chunks,{type}); fname=S[idx][0]+"."+ext;
+  const url=URL.createObjectURL(blob); $("review").src=url; $("dl").href=url; $("dl").download=fname;
+  $("savename").textContent=fname; $("save").style.display="flex";
+}
+go.onclick=()=>{ if(rec&&rec.state==="recording") finish(); else begin(); };
+$("camon").onclick=camOn;
+$("prev").onclick=()=>{ if(!running) show(idx-1); };
+$("next").onclick=()=>{ if(!running) show(idx+1); };
+pick.onchange=()=>show(Number(pick.value));
+speed.oninput=()=>st("speed",speed.value);
+size.oninput=()=>{ applySize(); st("size",size.value); };
+$("again").onclick=()=>{ $("save").style.display="none"; };
+$("nextscript").onclick=()=>{ $("save").style.display="none"; show(idx+1); };
+$("share").onclick=async()=>{
+  try{
+    const f=new File([blob], fname, {type:blob.type});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f], title:fname}); }
+    else { $("dl").click(); }
+  }catch(e){ if(e.name!=="AbortError") $("dl").click(); }
+};
+document.addEventListener("visibilitychange", async()=>{ if(document.visibilityState==="visible"&&stream){ try{ wake=await navigator.wakeLock.request("screen"); }catch(e){} } });
+applySize(); show(0);
+}
+</script>
+</body>
+</html>
