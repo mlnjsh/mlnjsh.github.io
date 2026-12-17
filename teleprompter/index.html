@@ -103,7 +103,7 @@ const $ = id => document.getElementById(id);
 const pick=$("pick"), text=$("text"), scroller=$("scroller"), prompt=$("prompt"), go=$("go"), speed=$("speed"), size=$("size"), status=$("status"), count=$("count"), cam=$("cam");
 let idx=0, y=0, running=false, last=0, timer=null, stream=null, rec=null, chunks=[], blob=null, fname="", wake=null;
 const st=(k,v)=>{ try{localStorage.setItem("tpm_"+k,v)}catch(e){} }, ld=(k,d)=>{ try{const v=localStorage.getItem("tpm_"+k);return v===null?d:v}catch(e){return d} };
-speed.value=ld("speed",40); size.value=ld("size",34); const cd=$("cd"); cd.value=ld("cd","0"); cd.onchange=()=>st("cd",cd.value);
+speed.value=ld("speed",40); size.value=ld("size",34); const cd=$("cd"); cd.value=ld("cd","3"); cd.onchange=()=>st("cd",cd.value);
 S.forEach((s,i)=>{ const o=document.createElement("option"); o.value=i; o.textContent=(i+1)+". "+s[1]; pick.appendChild(o); });
 const place=()=>{ scroller.style.transform="translateY("+(-y)+"px)"; };
 function show(i){ idx=(i+S.length)%S.length; pick.value=idx; y=0; text.textContent=S[idx][2]; place(); }
