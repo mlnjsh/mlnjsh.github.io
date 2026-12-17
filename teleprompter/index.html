@@ -12,7 +12,7 @@
   #cam { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); background:#000; }
   #prompt { position:fixed; left:0; right:0; top:env(safe-area-inset-top); height:46%; background:var(--panel); overflow:hidden; z-index:2;
             -webkit-mask-image:linear-gradient(transparent 0, #000 18%, #000 82%, transparent 100%); mask-image:linear-gradient(transparent 0, #000 18%, #000 82%, transparent 100%); }
-  #scroller { position:absolute; left:0; right:0; padding:30% 6vw 80%; will-change:transform; }
+  #scroller { position:absolute; left:0; right:0; padding:6vh 6vw 80%; will-change:transform; }
   #text { margin:0; text-align:center; font-weight:650; line-height:1.4; }
   .line { position:fixed; left:0; right:0; top:calc(env(safe-area-inset-top) + 18%); border-top:2px dashed rgba(242,193,78,.5); z-index:3; pointer-events:none; }
   .bar { position:fixed; left:0; right:0; bottom:0; z-index:4; padding:10px 10px calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, rgba(0,0,0,.85) 40%); display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; }
@@ -51,6 +51,7 @@
   <button id="next" aria-label="Next script">▶</button>
   <label>Speed <input id="speed" type="range" min="10" max="120" value="40"></label>
   <label>Size <input id="size" type="range" min="20" max="72" value="34"></label>
+  <label>Wait <select id="cd" aria-label="Countdown"><option value="0">none</option><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option></select></label>
 </div>
 
 <div id="save"><div class="card">
@@ -102,7 +103,7 @@ const $ = id => document.getElementById(id);
 const pick=$("pick"), text=$("text"), scroller=$("scroller"), prompt=$("prompt"), go=$("go"), speed=$("speed"), size=$("size"), status=$("status"), count=$("count"), cam=$("cam");
 let idx=0, y=0, running=false, last=0, timer=null, stream=null, rec=null, chunks=[], blob=null, fname="", wake=null;
 const st=(k,v)=>{ try{localStorage.setItem("tpm_"+k,v)}catch(e){} }, ld=(k,d)=>{ try{const v=localStorage.getItem("tpm_"+k);return v===null?d:v}catch(e){return d} };
-speed.value=ld("speed",40); size.value=ld("size",34);
+speed.value=ld("speed",40); size.value=ld("size",34); const cd=$("cd"); cd.value=ld("cd","0"); cd.onchange=()=>st("cd",cd.value);
 S.forEach((s,i)=>{ const o=document.createElement("option"); o.value=i; o.textContent=(i+1)+". "+s[1]; pick.appendChild(o); });
 const place=()=>{ scroller.style.transform="translateY("+(-y)+"px)"; };
 function show(i){ idx=(i+S.length)%S.length; pick.value=idx; y=0; text.textContent=S[idx][2]; place(); }
@@ -132,7 +133,9 @@ function recStart(){
 function begin(){
   if(!stream){ $("start").style.display="flex"; return; }
   y=0; place(); recStart();
-  let n=3; count.textContent=n; count.style.display="flex";
+  let n=Number(cd.value);
+  if(n<=0){ running=true; last=0; requestAnimationFrame(frame); return; }
+  count.textContent=n; count.style.display="flex";
   timer=setInterval(()=>{ n--; if(n<=0){ clearInterval(timer); count.style.display="none"; running=true; last=0; requestAnimationFrame(frame); } else count.textContent=n; },1000);
 }
 function finish(){
